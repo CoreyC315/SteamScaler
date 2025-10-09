@@ -50,7 +50,7 @@ jobs:
       # This command applies all YAML files needed for your application
       - name: Deploy to Kubernetes
         run: |
-          kubectl apply -f pvc.yaml
+          kubectl apply -f kubernetes-manifests/pvc/pvc.yaml
           # We delete the old job first to ensure a fresh run
           kubectl delete job steam-data-ingestion-job --ignore-not-found=true
-          kubectl apply -f ingestion-job.yaml
+          kubectl apply -f kubernetes-manifests/ingest/ingestion-job.yaml
