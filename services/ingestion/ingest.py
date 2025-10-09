@@ -121,7 +121,7 @@ def transform_data():
         # --- Write Final Data ---
         print(f"Writing final ALS input data to {PROCESSED_DATA_PATH}...")
         final_df.write.mode("overwrite").parquet(PROCESSED_DATA_PATH)
-        print("✅ v1.4: Data transformation and ingestion complete!")
+        print("✅ v1.5: Data transformation and ingestion complete!")
 
     except Exception as e:
         print(f"An error occurred during PySpark data transformation: {e}")
