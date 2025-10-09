@@ -1,0 +1,5 @@
+# For Spark 3.5.1
+pyspark==3.5.1
+
+# For downloading the dataset
+kaggle

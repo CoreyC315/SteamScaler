@@ -1,0 +1,29 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: steam-data-verification-job
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      volumes:
+        - name: steam-data-storage
+          persistentVolumeClaim:
+            claimName: steam-data-pvc
+      containers:
+        - name: verification-container
+          image: starrider315/ingest:latest
+          # This is the key change: run verify.py instead of ingest.py
+          command: ["python", "/app/verify.py"]
+          resources:
+            requests:
+              memory: "2Gi"
+              cpu: "1000m"
+            limits:
+              memory: "4Gi"
+              cpu: "2000m"
+          volumeMounts:
+            - name: steam-data-storage
+              mountPath: /data
+              # The volume is mounted as read-only since we're just checking
+              readOnly: true

@@ -7,8 +7,8 @@ from pyspark.sql.functions import col, count, log, lit
 
 # This target directory inside the k8s persistant volume mount. 
 DATA_DIR = "/data/raw/"
-KAGGLE_DATASET = "antonkozyriev/game-recommendations-on-steam"
-UNZIPPED_CSV_PATH = os.path.join(DATA_DIR, "steam_games.csv")
+KAGGLE_DATASET = "tamber/steam-video-games"
+UNZIPPED_CSV_PATH = os.path.join(DATA_DIR, "steam-200k.csv")
 # Target path for the processed, cleaned, and transformed parquet data
 PROCESSED_DATA_PATH = "/data/processed/als_input.parquet" 
 
@@ -28,7 +28,6 @@ def download_data():
         "kaggle", "datasets", "download",
         "-d", KAGGLE_DATASET,
         "-p", DATA_DIR,
-        "--unzip", "False" #we will unzip next
     ]
 
 # 3. Execute the command
@@ -49,7 +48,7 @@ def unzip_data(zip_filename, target_dir):
     # 1. Define the command list
     # The command is: unzip [zip_filename] -d [target_dir]
     # '-d' flag specifies the destination directory
-    unzip_command = ["unzip", zip_filename, "-d", target_dir]
+    unzip_command = ["unzip", "-o", zip_filename, "-d", target_dir]
 
     print(f"Starting unzipping of {zip_filename}...")
     try:
@@ -64,7 +63,7 @@ def unzip_data(zip_filename, target_dir):
 def transform_data():
     """
     1. Initializes Spark.
-    2. Loads the large CSV data.
+    2. Loads the large, headerless CSV data.
     3. Prunes (filters) users and games with low interaction counts.
     4. Calculates the combined logarithmic Preference Score.
     5. Writes the final DataFrame to a Parquet file for model training.
@@ -72,20 +71,23 @@ def transform_data():
     print("Starting data transformation using PySpark...")
     spark = SparkSession.builder.appName("SteamDataIngest").getOrCreate()
 
-    # Load the unzipped CSV file
-    # The schema is assumed to be: user_id, game_name, action, hours_played
+    # Define the expected column names
+    column_names = ["user_id", "game_name", "action", "playtime_hours", "unused"]
+
     try:
+        # 1. Load the headerless CSV and assign column names
         df = spark.read.csv(
-            UNZIPPED_CSV_PATH, 
-            header=True, 
-            inferSchema=True
-        ).withColumnRenamed("hours_played", "playtime_hours")
-        
-        # We only care about rows where action is 'purchase' or 'play'
+            UNZIPPED_CSV_PATH,
+            header=False  # Tell Spark there's no header
+        ).toDF(*column_names) # Assign the correct names
+
+        # 2. Drop the unused column
+        df = df.drop("unused")
+
+        # The rest of your script logic remains the same
         df = df.filter(col("action").isin(["purchase", "play"]))
 
         # --- Pruning Logic (Filter out users/games with < 10 interactions) ---
-
         MIN_INTERACTIONS = 10
         print(f"Initial row count: {df.count():,}")
 
@@ -100,33 +102,24 @@ def transform_data():
         df_pruned = df_pruned.join(valid_games, on="game_name", how="inner")
 
         print(f"Row count after pruning (>= {MIN_INTERACTIONS} interactions): {df_pruned.count():,}")
-        
+
         # --- Preference Score Calculation ---
-        
-        # 1. Calculate the 'Purchase_Value' (1 for purchase, 0 otherwise)
         df_scored = df_pruned.withColumn(
             "purchase_value",
             (col("action") == "purchase").cast("integer")
         )
         
-        # 2. Calculate the 'Playtime_Value' using log transformation
-        # hours_played + 1 is divided by 1.0 to ensure a float result before log()
-        # hours_played + 1 is what should be passed to log
         playtime_log = log(col("playtime_hours") + 1.0)
         
-        # 3. Combine the two values to get the final Preference Score
-        # Preference_Score = 1(for purchase) + ln(hours_played + 1)
         df_scored = df_scored.withColumn(
             "Preference_Score",
             col("purchase_value") + playtime_log
         )
 
-        # Select only the columns needed for ALS: user_id, game_name, Preference_Score
         final_df = df_scored.select("user_id", "game_name", "Preference_Score")
 
         # --- Write Final Data ---
         print(f"Writing final ALS input data to {PROCESSED_DATA_PATH}...")
-        # Overwrite mode for idempotent runs, partitioning is not necessary for this small data set
         final_df.write.mode("overwrite").parquet(PROCESSED_DATA_PATH)
         print("Data transformation and ingestion complete!")
 
@@ -138,13 +131,30 @@ def transform_data():
     finally:
         spark.stop()
 
+# --- Helper function to find the downloaded zip file ---
+def find_zip_file(directory, dataset_name):
+    """Finds the downloaded zip file by looking for the dataset name."""
+    # Kaggle filenames usually start with the dataset name slug
+    expected_prefix = dataset_name.split('/')[-1]
+    for filename in os.listdir(directory):
+        if filename.startswith(expected_prefix) and filename.endswith(".zip"):
+            return os.path.join(directory, filename)
+    raise FileNotFoundError(f"Could not find zip file in {directory} for dataset {dataset_name}")
 
+# --- Main Orchestration Block ---
 if __name__ == "__main__":
-    # The K8s Secret ensures your credentials are in the environment,
-    # so the Kaggle CLI is ready to run once the script starts.
-    # Assumes data download and unzip steps have been run successfully.
-    # download_data() 
-    # unzip_data(os.path.join(DATA_DIR, "game-recommendations-on-steam.zip"), DATA_DIR)
+    try:
+        # 1. DOWNLOAD DATA
+        download_data()
+        
+        # 2. FIND AND UNZIP DATA
+        zip_file_path = find_zip_file(DATA_DIR, KAGGLE_DATASET)
+        unzip_data(zip_file_path, DATA_DIR)
 
-    # Start the data processing pipeline
-    transform_data()
+        # 3. TRANSFORM AND SAVE PROCESSED DATA
+        transform_data()
+
+    except Exception as e:
+        print(f"FATAL: SteamScaler Ingestion Job failed. {e}")
+        # The 'raise' in the functions already ensures the pod fails,
+        # but a final message is useful.

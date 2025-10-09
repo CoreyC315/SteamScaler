@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: steam-data-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce # Only one node needs to read/write, which is typical for a Minikube/Job setup
+  resources:
+    requests:
+      storage: 5Gi # Adjust size as needed, 5GB should be sufficient for the dataset

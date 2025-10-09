@@ -1,0 +1,60 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: steam-data-ingestion-job
+spec:
+  # The 'backoffLimit: 0' ensures the job fails immediately upon a container error,
+  # preventing resource waste from retries if the download/transform fails.
+  backoffLimit: 2
+  template:
+    spec:
+      # Use a restart policy that is suitable for a Job (runs to completion).
+      restartPolicy: OnFailure
+      volumes:
+        # Define a volume that references the PersistentVolumeClaim
+        - name: steam-data-storage
+          persistentVolumeClaim:
+            claimName: steam-data-pvc # The name from your pvc.yaml
+      containers:
+        - name: ingestion-container
+          # Replace 'your-registry/ingest-image:latest' with your actual image path
+          # This image must contain Python, PySpark, and your ingest.py script
+          image: starrider315/ingest:latest
+          # The command to execute your ingestion script
+          command: ["python", "/app/ingest.py"]
+          
+          # 1. Define Resource Requests and Limits
+          # This prevents the container from becoming a 'noisy neighbor' 
+          # by ensuring it gets the resources it needs and doesn't monopolize the node.
+          resources:
+            requests:
+              # Start with a moderate request; adjust based on performance
+              memory: "2Gi"
+              cpu: "1000m" # 1 vCPU
+            limits:
+              # Set a firm upper bound to prevent runaway processes
+              memory: "4Gi"
+              cpu: "2000m" # 2 vCPUs
+              
+          # 2. Mount the PVC volume into the container
+          volumeMounts:
+            - name: steam-data-storage
+              # This path matches the DATA_DIR = "/data/raw/" in ingest.py
+              # The ingestion script expects to write raw data to /data/raw/
+              # and processed data to /data/processed/ (which is within /data/)
+              mountPath: /data
+              
+          # 3. Environment variables for the Kaggle API Key
+          # Assumes you have a Kubernetes Secret named 'kaggle-secrets'
+          # that contains 'KAGGLE_USERNAME' and 'KAGGLE_KEY'
+          env:
+            - name: KAGGLE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: kaggle-secrets
+                  key: KAGGLE_USERNAME
+            - name: KAGGLE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: kaggle-secrets
+                  key: KAGGLE_KEY
