@@ -1,0 +1,36 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  # A unique name for the training job
+  name: steam-model-training-job
+spec:
+  # How many times to retry the job if it fails
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      volumes:
+        # Define the volume using the same PersistentVolumeClaim
+        - name: steam-data-storage
+          persistentVolumeClaim:
+            claimName: steam-data-pvc
+      containers:
+        - name: training-container
+          # IMPORTANT: This is the new image you will build and push
+          image: starrider315/train:latest
+          # The command to execute your training script
+          command: ["python", "/app/train.py"]
+          
+          # Model training can be memory-intensive, so we'll give it ample resources
+          resources:
+            requests:
+              memory: "2Gi"
+              cpu: "1000m" # 1 vCPU
+            limits:
+              memory: "4Gi"
+              cpu: "2000m" # 2 vCPUs
+              
+          # Mount the persistent volume into the container at the /data directory
+          volumeMounts:
+            - name: steam-data-storage
+              mountPath: /data

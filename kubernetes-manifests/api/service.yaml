@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference-api-service
+spec:
+  # This selector must match the 'app' label in your Deployment's pod template
+  selector:
+    app: inference-api
+  # Expose the service outside of the cluster on a node's IP address
+  type: NodePort
+  ports:
+    - protocol: TCP
+      # The port the service will be available on INSIDE the cluster
+      port: 80
+      # The port on the pod that this service should forward traffic to
+      targetPort: 8000

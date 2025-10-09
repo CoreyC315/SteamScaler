@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference-api-deployment
+  labels:
+    app: inference-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: inference-api
+  template:
+    metadata:
+      labels:
+        app: inference-api
+    spec:
+      volumes:
+        # Define the volume using the same PersistentVolumeClaim
+        - name: steam-data-storage
+          persistentVolumeClaim:
+            claimName: steam-data-pvc
+      containers:
+        - name: api-container
+          # IMPORTANT: This is the new image for your API service
+          image: starrider315/api:latest
+          ports:
+            # The port that the Uvicorn server runs on inside the container
+            - containerPort: 8000
+          resources:
+            requests:
+              memory: "2Gi"
+              cpu: "1000m"
+            limits:
+              memory: "4Gi"
+              cpu: "2000m"
+          volumeMounts:
+            - name: steam-data-storage
+              mountPath: /data
+              # The API only needs to read the model, not write, so we set it to readOnly
+              readOnly: true

@@ -1,0 +1,9 @@
+# PySpark for loading the model and data
+pyspark==3.5.1
+numpy==1.26.1
+
+# FastAPI for the web framework
+fastapi==0.104.1
+
+# Uvicorn to run the FastAPI application
+uvicorn[standard]==0.23.2
