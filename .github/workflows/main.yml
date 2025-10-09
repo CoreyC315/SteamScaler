@@ -1,6 +1,0 @@
-name: CI/CD Pipeline Test
-
-on:
-  push:
-    branches:
-      - "main"
